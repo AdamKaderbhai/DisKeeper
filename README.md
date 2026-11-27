@@ -75,7 +75,19 @@ Edit `config.py`:
 
 ## Running it weekly
 
-Planned, not built yet: a `launchd` job that runs the read-only scan once a week and sends a notification with the summary.
+`weekly.py` runs the read-only scan on a schedule and sends a notification with the total (for example "935 MB could be freed (2 items)"). It never moves anything; you still review and move in the window. If there's nothing to report, it stays quiet.
+
+```
+python weekly.py install                      # Sundays at 10:00
+python weekly.py install --weekday 3 --hour 18  # 0 = Sunday ... 6 = Saturday
+python weekly.py status
+python weekly.py run                          # run it now
+python weekly.py uninstall                    # the job file goes to the Trash
+```
+
+If the Mac is asleep at that time, it runs when it wakes. The output goes to `~/Library/Logs/Diskkeeper/weekly.log`.
+
+macOS may not let a background job read `~/Downloads`. If the notification says it couldn't scan a folder, open **System Settings > Privacy & Security > Full Disk Access** and add the Python shown by `python weekly.py status`.
 
 ## Files
 

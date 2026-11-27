@@ -20,7 +20,9 @@ FORBIDDEN_CALLS = {
 CONTENT_CALLS = {"open", "read_text", "read_bytes", "fdopen"}
 # Content calls are only allowed inside these classes (module -> class names).
 # mover.Manifest reads/writes Diskkeeper's own manifest.json, never user files.
-CONTENT_ALLOWED_IN = {"mover.py": {"Manifest"}}
+# weekly.Schedule writes/reads Diskkeeper's own LaunchAgent plist, and on
+# uninstall moves that one file to the Trash.
+CONTENT_ALLOWED_IN = {"mover.py": {"Manifest"}, "weekly.py": {"Schedule"}}
 # File-system mutations other than shutil.move, allowed only in those classes.
 MUTATING_CALLS = {"rename", "replace", "renames", "copy", "copy2", "copyfile",
                   "copytree", "chmod", "chown", "utime", "mkdir", "makedirs", "symlink", "link"}
@@ -79,8 +81,19 @@ class SafetyTest(unittest.TestCase):
         for src in SOURCES:
             if src.name == "mover.py":
                 continue
-            names = [n for n, _ in call_names(ast.parse(src.read_text()))]
-            self.assertNotIn("move", names, src.name)
+            bad = self._calls_outside_allowed_classes(src, {"move"})
+            self.assertEqual(bad, [], "%s moves files at %s" % (src.name, bad))
+
+    def test_weekly_never_imports_mover(self):
+        tree = ast.parse((PKG / "weekly.py").read_text())
+        mods = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                mods.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                mods.add(node.module or "")
+        self.assertNotIn("mover", mods)
+        self.assertNotIn("app", mods)
 
     def test_no_network_imports(self):
         banned = {"socket", "urllib", "http", "requests", "ftplib", "smtplib", "httpx"}

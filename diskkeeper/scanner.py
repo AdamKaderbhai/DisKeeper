@@ -312,6 +312,11 @@ class Scanner:
             if statmod.S_ISLNK(st.st_mode) or not statmod.S_ISDIR(st.st_mode):
                 refused.append((root, "is not a real folder"))
                 continue
+            try:
+                os.scandir(root).close()
+            except OSError:
+                refused.append((root, "can't be read (macOS privacy settings?)"))
+                continue
             root_nodes.append(self._scan_dir(str(root), 0, st.st_dev, st))
 
         in_scope = any(rules.is_within(self.sandbox, r) for r in self.roots)
