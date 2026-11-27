@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Diskkeeper</title>
+<style>
+  :root {
+    --bg: #111214;
+    --card: #1b1c20;
+    --raised: #24252b;
+    --line: #2a2b31;
+    --text: #ececef;
+    --muted: #8b8c94;
+    --accent: #f5b942;
+    --accent-ink: #1a1408;
+    --ok: #4ade80;
+    --info: #5b8def;
+    --danger: #ef5b5b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    padding: 22px;
+    user-select: none;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .btn { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: var(--muted); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn.small { padding: 5px 10px; font-size: 12px; }
+
+  .error { display: none; background: rgba(239,91,91,0.12); border: 1px solid rgba(239,91,91,0.4); color: #ffb3b3; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .notice { background: rgba(74,222,128,0.10); border: 1px solid rgba(74,222,128,0.35); color: #b8f5cf; border-radius: 10px; padding: 10px 12px; font-size: 13px; display: none; justify-content: space-between; align-items: center; gap: 10px; }
+
+  /* summary cards */
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .big { font-size: 24px; font-weight: 650; letter-spacing: -0.01em; }
+  .bars { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .bar { display: grid; grid-template-columns: 84px 1fr 64px; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .bar .track { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); border-radius: 3px; }
+  .bar .n { text-align: right; color: var(--text); }
+  .kv { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  .kv b { color: var(--text); font-weight: 600; }
+
+  /* table */
+  .tablecard { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .tablewrap { flex: 1; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--card); font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; z-index: 1; }
+  th.nosort { cursor: default; }
+  th .arrow { opacity: .8; margin-left: 4px; }
+  td.path { white-space: normal; word-break: break-all; }
+  td.path .name { font-weight: 600; }
+  td.path .dir { color: var(--muted); font-size: 12px; }
+  td.num { text-align: right; }
+  th.num { text-align: right; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
+  .footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); gap: 12px; }
+
+  /* history */
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .runs { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .run { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+
+  /* modal */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; padding: 30px; z-index: 10; }
+  .modal { background: var(--card); border: 1px solid var(--line); border-radius: 14px; width: 100%; max-width: 680px; max-height: 100%; display: flex; flex-direction: column; }
+  .modal .head { padding: 18px 18px 10px; }
+  .modal .head h3 { font-size: 17px; font-weight: 650; margin-bottom: 4px; }
+  .modal .list { overflow: auto; padding: 0 18px; flex: 1; }
+  .modal .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .modal .row .p { word-break: break-all; }
+  .modal .row .why { color: var(--muted); font-size: 12px; }
+  .modal .row.skip .p { color: var(--muted); }
+  .modal .actions { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 18px; }
+  .tag { font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--muted); align-self: start; }
+  .tag.go { color: var(--accent); border-color: rgba(245,185,66,0.5); }
+  .tag.done { color: var(--ok); border-color: rgba(74,222,128,0.5); }
+  .tag.bad { color: var(--danger); border-color: rgba(239,91,91,0.5); }
+
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Diskkeeper</h1>
+      <div class="sub" id="rulesLine">Large files you haven't used in a long time. Nothing moves until you confirm.</div>
+    </div>
+    <button class="btn" id="scanBtn">Scan again</button>
+  </header>
+
+  <div class="error" id="error"></div>
+  <div class="notice" id="notice"><span id="noticeText"></span><button class="btn small" id="openTrashBtn">Open Trash</button></div>
+
+  <div class="cards">
+    <div class="card">
+      <h2>Reclaimable</h2>
+      <div class="big tnum" id="reclaim">–</div>
+      <div class="sub" id="reclaimSub"></div>
+    </div>
+    <div class="card">
+      <h2>Scanned</h2>
+      <div id="roots" class="bars"></div>
+    </div>
+    <div class="card">
+      <h2>Last used</h2>
+      <div id="ages" class="bars"></div>
+    </div>
+    <div class="card">
+      <h2>Left alone</h2>
+      <div id="skipped" class="bars"></div>
+    </div>
+  </div>
+
+  <div class="card tablecard">
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="nosort" style="width:36px"><input type="checkbox" id="selectAll" title="Select all"></th>
+            <th data-key="display_path">Item</th>
+            <th data-key="kind">Type</th>
+            <th data-key="size_bytes" class="num">Size</th>
+            <th data-key="age_days" class="num">Last used</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty"><span class="spinner"></span>Scanning… (reads names, sizes, and dates only)</div>
+    </div>
+    <div class="footer">
+      <div class="sub tnum" id="selInfo">Nothing selected</div>
+      <button class="btn primary" id="moveBtn" disabled>Review &amp; move to Trash…</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details id="historyBox">
+      <summary>Past moves and restore</summary>
+      <div class="runs" id="runs"></div>
+    </details>
+  </div>
+
+  <div class="scrim" id="scrim">
+    <div class="modal">
+      <div class="head">
+        <h3 id="mTitle"></h3>
+        <div class="sub" id="mSub"></div>
+      </div>
+      <div class="list" id="mList"></div>
+      <div class="actions">
+        <button class="btn" id="mCancel">Cancel</button>
+        <button class="btn primary" id="mConfirm"></button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = () => window.pywebview.api;
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  let items = [];
+  let selected = new Set();
+  let sort = { key: "size_bytes", dir: -1 };
+  let busy = false;
+  let modalAction = null;
+
+  function fmtSize(n) {
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return i === 0 ? `${n} B` : `${n.toFixed(1)} ${u[i]}`;
+  }
+  function fmtAge(d) {
+    if (d >= 730) return `${(d / 365).toFixed(1)} years ago`;
+    if (d >= 60) return `${Math.round(d / 30)} months ago`;
+    return `${d} days ago`;
+  }
+  function showError(msg) {
+    $("error").textContent = msg || "";
+    $("error").style.display = msg ? "block" : "none";
+  }
+  function setBusy(b, label) {
+    busy = b;
+    $("scanBtn").disabled = b;
+    $("scanBtn").textContent = b && label ? label : "Scan again";
+    updateSelection();
+  }
+
+  // ---------- summary ----------
+  function bar(label, value, frac, right) {
+    const row = el("div", "bar");
+    row.append(el("span", null, label));
+    const track = el("div", "track");
+    const fill = el("div", "fill");
+    fill.style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
+    if (frac === 0) fill.style.width = "0";
+    track.append(fill);
+    row.append(track, el("span", "n tnum", right != null ? right : value));
+    return row;
+  }
+  function kv(label, value) {
+    const row = el("div", "kv");
+    row.append(el("span", null, label), el("b", "tnum", String(value)));
+    return row;
+  }
+
+  function renderSummary(s) {
+    const r = s.rules;
+    $("rulesLine").textContent =
+      `Items over ${r.min_size_mb} MB not used in ${r.inactive_days}+ days. Nothing moves until you confirm.`;
+    $("reclaim").textContent = s.flagged_size;
+    $("reclaimSub").textContent =
+      `${s.flagged_count} item${s.flagged_count === 1 ? "" : "s"} · scan took ${s.scan_seconds}s`;
+
+    const roots = $("roots"); roots.replaceChildren();
+    const maxRoot = Math.max(1, ...s.roots.map((x) => x.size_bytes));
+    for (const x of s.roots) {
+      const name = x.display_path.split("/").pop() || x.display_path;
+      const b = bar(name, x.size, x.size_bytes / maxRoot);
+      b.title = x.display_path;
+      roots.append(b);
+    }
+    for (const m of s.missing_roots) roots.append(kv(m, "missing"));
+    for (const m of s.refused_roots) roots.append(kv(m.path, "refused"));
+
+    const ages = $("ages"); ages.replaceChildren();
+    const maxAge = Math.max(1, ...s.age_buckets.map((b) => b.size_bytes));
+    for (const b of s.age_buckets) ages.append(bar(b.label, b.size, b.size_bytes / maxAge));
+
+    const sk = $("skipped"); sk.replaceChildren();
+    const k = s.skipped;
+    sk.append(kv("Sensitive names", k.sensitive));
+    sk.append(kv("Protected / code", k.protected + k.code));
+    if (s.held_back_count) sk.append(kv("Held back", `${s.held_back_count} (${s.held_back_size})`));
+    if (k.unreadable) sk.append(kv("Unreadable", k.unreadable));
+    if (s.claude_sandbox.in_scope) sk.append(kv("Claude sandbox", s.claude_sandbox.exists ? "present, untouched" : "not present"));
+  }
+
+  // ---------- table ----------
+  function renderTable() {
+    const tbody = $("rows"); tbody.replaceChildren();
+    const sorted = [...items].sort((a, b) => {
+      const x = a[sort.key], y = b[sort.key];
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    });
+    for (const it of sorted) {
+      const tr = el("tr");
+      const cb = el("input"); cb.type = "checkbox"; cb.checked = selected.has(it.path);
+      cb.onchange = () => { cb.checked ? selected.add(it.path) : selected.delete(it.path); updateSelection(); };
+      const c0 = el("td"); c0.append(cb);
+      const c1 = el("td", "path");
+      const slash = it.display_path.lastIndexOf("/");
+      c1.append(el("div", "name", it.name), el("div", "dir", it.display_path.slice(0, slash + 1)));
+      c1.title = it.display_path;
+      const c2 = el("td"); c2.append(el("span", "kind", it.kind === "dir" ? "folder" : it.kind));
+      const c3 = el("td", "num tnum", it.size);
+      const c4 = el("td", "num tnum", fmtAge(it.age_days));
+      c4.title = `${it.last_used} (from ${it.last_used_source})`;
+      tr.append(c0, c1, c2, c3, c4);
+      tr.onclick = (e) => { if (e.target !== cb) { cb.checked = !cb.checked; cb.onchange(); } };
+      tbody.append(tr);
+    }
+    for (const th of document.querySelectorAll("th[data-key]")) {
+      th.querySelector(".arrow")?.remove();
+      if (th.dataset.key === sort.key) th.append(el("span", "arrow", sort.dir < 0 ? "↓" : "↑"));
+    }
+    $("empty").style.display = items.length ? "none" : "block";
+    if (!items.length && !busy) $("empty").textContent = "Nothing large and unused right now. Nice.";
+    updateSelection();
+  }
+
+  function updateSelection() {
+    const chosen = items.filter((i) => selected.has(i.path));
+    const total = chosen.reduce((s, i) => s + i.size_bytes, 0);
+    $("selInfo").textContent = chosen.length
+      ? `${chosen.length} selected · ${fmtSize(total)}`
+      : "Nothing selected";
+    $("moveBtn").disabled = busy || !chosen.length;
+    $("selectAll").checked = items.length > 0 && chosen.length === items.length;
+    $("selectAll").indeterminate = chosen.length > 0 && chosen.length < items.length;
+  }
+
+  // ---------- modal ----------
+  function openModal({ title, sub, rows, confirmLabel, onConfirm }) {
+    $("mTitle").textContent = title;
+    $("mSub").textContent = sub;
+    const list = $("mList"); list.replaceChildren();
+    for (const r of rows) {
+      const row = el("div", "row" + (r.tone === "skip" ? " skip" : ""));
+      const left = el("div");
+      left.append(el("div", "p", r.path));
+      if (r.why) left.append(el("div", "why", r.why));
+      row.append(left, el("span", "tag " + (r.tag || ""), r.label));
+      list.append(row);
+    }
+    $("mConfirm").textContent = confirmLabel || "";
+    $("mConfirm").style.display = onConfirm ? "" : "none";
+    $("mConfirm").disabled = false;
+    $("mCancel").textContent = onConfirm ? "Cancel" : "Close";
+    modalAction = onConfirm;
+    $("scrim").style.display = "flex";
+  }
+  function closeModal() { $("scrim").style.display = "none"; modalAction = null; }
+
+  const LABELS = {
+    would_move: ["will move", "go"], moved: ["moved", "done"], skipped: ["skipped", ""],
+    failed: ["failed", "bad"], would_restore: ["will put back", "go"], restored: ["put back", "done"],
+  };
+  function toRows(results) {
+    return results.map((r) => {
+      const [label, tag] = LABELS[r.status] || [r.status, ""];
+      return { path: r.display_path + (r.size ? `  ·  ${r.size}` : ""), why: r.reason, label, tag,
+               tone: (r.status === "skipped" || r.status === "failed") ? "skip" : "" };
+    });
+  }
+
+  // ---------- actions ----------
+  async function scan() {
+    if (busy) return;
+    showError("");
+    setBusy(true, "Scanning…");
+    if (!items.length) $("empty").style.display = "block";
+    try {
+      const s = await api().scan();
+      if (!s.ok) { showError(s.error); return; }
+      items = s.items;
+      selected = new Set([...selected].filter((p) => items.some((i) => i.path === p)));
+      renderSummary(s);
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setBusy(false);
+      renderTable();
+    }
+  }
+
+  async function reviewMove() {
+    const paths = items.filter((i) => selected.has(i.path)).map((i) => i.path);
+    if (!paths.length || busy) return;
+    showError("");
+    setBusy(true, "Checking…");
+    let p;
+    try { p = await api().preview_move(paths); } finally { setBusy(false); }
+    if (!p.ok) { showError(p.error); return; }
+    const skipped = p.results.length - p.count;
+    openModal({
+      title: p.count ? `Move ${p.count} item${p.count === 1 ? "" : "s"} (${p.size}) to the Trash?` : "Nothing can be moved",
+      sub: (p.count ? "Re-checked just now. They stay in the Trash until you empty it yourself; every move is logged so it can be put back." : "Every selected item failed a safety re-check.")
+           + (skipped ? ` ${skipped} skipped, shown below with the reason.` : ""),
+      rows: toRows(p.results),
+      confirmLabel: "Move to Trash",
+      onConfirm: p.count ? async () => {
+        $("mConfirm").disabled = true;
+        setBusy(true, "Moving…");
+        let out;
+        try { out = await api().move(p.token); } finally { setBusy(false); }
+        closeModal();
+        if (!out.ok) { showError(out.error); return; }
+        const moved = out.results.filter((r) => r.status === "moved");
+        for (const r of moved) selected.delete(r.path);
+        showNotice(`Moved ${moved.length} item${moved.length === 1 ? "" : "s"} (${out.size}) to the Trash. Run ${out.run_id}.`);
+        const problems = out.results.filter((r) => r.status !== "moved");
+        if (problems.length) openModal({ title: "Some items were not moved", sub: "", rows: toRows(problems) });
+        loadHistory();
+        scan();
+      } : null,
+    });
+  }
+
+  function showNotice(text) {
+    $("noticeText").textContent = text;
+    $("notice").style.display = "flex";
+  }
+
+  async function loadHistory() {
+    const h = await api().history();
+    const box = $("runs"); box.replaceChildren();
+    if (!h.ok) { box.append(el("div", "sub", h.error)); return; }
+    if (!h.runs.length) { box.append(el("div", "sub", "No moves yet.")); return; }
+    for (const r of h.runs) {
+      const row = el("div", "run");
+      const when = r.timestamp.replace("T", " ").slice(0, 16);
+      const info = `${when} · ${r.count} item${r.count === 1 ? "" : "s"} · ${r.size}`
+                 + (r.restored ? ` · ${r.restored} put back` : "");
+      row.append(el("span", "tnum", info));
+      const btn = el("button", "btn small", "Put back…");
+      btn.disabled = r.restored >= r.count;
+      btn.onclick = () => reviewRestore(r.run_id);
+      row.append(btn);
+      box.append(row);
+    }
+  }
+
+  async function reviewRestore(runId) {
+    showError("");
+    const p = await api().preview_restore(runId);
+    if (!p.ok) { showError(p.error); return; }
+    openModal({
+      title: p.count ? `Put back ${p.count} item${p.count === 1 ? "" : "s"}?` : "Nothing to put back",
+      sub: "Moves them from the Trash to where they came from. Nothing is overwritten.",
+      rows: toRows(p.results),
+      confirmLabel: "Put back",
+      onConfirm: p.count ? async () => {
+        $("mConfirm").disabled = true;
+        const out = await api().restore(p.token);
+        closeModal();
+        if (!out.ok) { showError(out.error); return; }
+        showNotice(`Put back ${out.count} item${out.count === 1 ? "" : "s"}.`);
+        loadHistory();
+        scan();
+      } : null,
+    });
+  }
+
+  window.addEventListener("pywebviewready", () => {
+    $("scanBtn").onclick = scan;
+    $("moveBtn").onclick = reviewMove;
+    $("openTrashBtn").onclick = () => api().open_trash();
+    $("mCancel").onclick = closeModal;
+    $("mConfirm").onclick = () => modalAction && modalAction();
+    $("scrim").onclick = (e) => { if (e.target === $("scrim")) closeModal(); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+    $("selectAll").onchange = (e) => {
+      selected = e.target.checked ? new Set(items.map((i) => i.path)) : new Set();
+      renderTable();
+    };
+    for (const th of document.querySelectorAll("th[data-key]")) {
+      th.onclick = () => {
+        const key = th.dataset.key;
+        sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: key === "display_path" || key === "kind" ? 1 : -1 };
+        renderTable();
+      };
+    }
+    scan();
+    loadHistory();
+  });
+</script>
+</body>
+</html>
