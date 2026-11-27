@@ -75,11 +75,15 @@ Edit `config.py`:
 
 ## Running it weekly
 
-Diskkeeper scans on its own once a week (Sundays at 10:00) and sends a notification with the total, for example "935 MB could be freed (2 items)". It never moves anything; you still review and move in the window. If there's nothing to report, it stays quiet.
+Diskkeeper scans on its own once a week, Mondays at 2:00 AM by default, and sends a notification with the total, for example "935 MB could be freed (2 items)". It never moves anything; you still review and move in the window. If there's nothing to report, it stays quiet.
+
+- If nobody has used the keyboard or mouse for 10 minutes, it scans quietly.
+- If you're using the Mac, it asks first: **Scan now** or **In an hour**. "In an hour" checks again an hour later, and scans quietly if you've stepped away by then. Not answering the prompt counts as "In an hour".
+- A sleeping Mac isn't woken up for this. If it's asleep at 2 AM, the check happens when it wakes, so you'll usually get the prompt then.
 
 This is on by default: the first time you open the window, it sets itself up. Use the **Weekly scan** card in the window to turn it off or pick another day and time. If you turn it off, it stays off. **Scan again** at the top still scans right away whenever you want.
 
-Behind the scenes, macOS's scheduler (launchd) runs `weekly.py run` in the background, so the window doesn't need to be open. If the Mac is asleep at that time, it runs when it wakes. The output goes to `~/Library/Logs/Diskkeeper/weekly.log`.
+Behind the scenes, macOS's scheduler (launchd) runs `weekly.py scheduled` in the background, so the window doesn't need to be open. The output goes to `~/Library/Logs/Diskkeeper/weekly.log`.
 
 macOS may not let a background job read `~/Downloads`. If the card says the last run couldn't read a folder, open **System Settings > Privacy & Security > Full Disk Access** and add the Python shown by `python weekly.py status`.
 
@@ -88,6 +92,7 @@ From the terminal, if you prefer:
 ```
 python weekly.py status
 python weekly.py run                            # scan and notify now
+python weekly.py scheduled                      # try the idle check / prompt
 python weekly.py install --weekday 3 --hour 18  # 0 = Sunday ... 6 = Saturday
 python weekly.py off                            # pause (remembered)
 python weekly.py uninstall                      # remove; the job file goes to the Trash

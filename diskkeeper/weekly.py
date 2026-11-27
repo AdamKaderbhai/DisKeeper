@@ -3,16 +3,18 @@
 The Diskkeeper window turns this on by default the first time it opens, and
 has a switch to turn it off or change the day/time. From the terminal:
 
-    python weekly.py run          # scan now and notify (what launchd calls)
-    python weekly.py install      # schedule it: Sundays 10:00 by default
-    python weekly.py install --weekday 3 --hour 18   # Wednesdays 18:00
+    python weekly.py run          # scan now and notify
+    python weekly.py scheduled    # what launchd calls: ask first if you're busy
+    python weekly.py install      # schedule it: Mondays 2:00 AM by default
+    python weekly.py install --weekday 3 --hour 18   # Wednesdays 6 PM
     python weekly.py off          # pause it (remembered; the app won't re-enable it)
     python weekly.py status
     python weekly.py uninstall    # remove the job entirely; its file goes to the Trash
 
 Weekday: 0 = Sunday ... 6 = Saturday. If the Mac is asleep at that time,
-launchd runs the scan when it wakes. Output goes to
-~/Library/Logs/Diskkeeper/weekly.log.
+launchd starts the job when it wakes. If nobody has touched the keyboard or
+mouse for IDLE_MINUTES, it scans quietly. Otherwise it asks "Scan now" or
+"In an hour". Output goes to ~/Library/Logs/Diskkeeper/weekly.log.
 """
 from __future__ import annotations
 
@@ -20,12 +22,13 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import config
 import report
@@ -39,7 +42,10 @@ LOG_DIR = config.HOME / "Library" / "Logs" / "Diskkeeper"
 SETTINGS_PATH = HERE / "settings.json"
 LAST_RUN_PATH = HERE / "last_weekly.json"
 WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-DEFAULT_WHEN = {"weekday": 0, "hour": 10, "minute": 0}
+DEFAULT_WHEN = {"weekday": 1, "hour": 2, "minute": 0}   # Monday 2:00 AM
+IDLE_MINUTES = 10          # no keyboard/mouse input this long = not in use
+SNOOZE_MINUTES = 60
+ASK_TIMEOUT_S = 15 * 60    # an unanswered prompt counts as "in an hour"
 
 
 class ScheduleError(Exception):
@@ -142,6 +148,71 @@ def run(always_notify: bool = False) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Scheduled run: scan quietly if the Mac is idle, otherwise ask first
+# ---------------------------------------------------------------------------
+def idle_seconds() -> Optional[float]:
+    """Seconds since the last keyboard/mouse input, or None if unknown."""
+    try:
+        out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r'"HIDIdleTime" = (\d+)', out)
+    return int(m.group(1)) / 1e9 if m else None
+
+
+def ask() -> str:
+    """Dialog with two buttons. Returns "now" or "later" (also on no answer)."""
+    try:
+        r = subprocess.run(
+            ["osascript", "-e", "on run argv",
+             "-e", 'display dialog (item 1 of argv) with title "Diskkeeper" '
+                   'buttons {"In an hour", "Scan now"} default button "Scan now" '
+                   'with icon note giving up after (item 2 of argv as integer)',
+             "-e", "end run",
+             "It's time for the weekly Diskkeeper scan. It only looks at file "
+             "names, sizes, and dates, and doesn't move anything.",
+             str(ASK_TIMEOUT_S)],
+            capture_output=True, text=True, timeout=ASK_TIMEOUT_S + 60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "later"
+    return "now" if "button returned:Scan now" in r.stdout and "gave up:true" not in r.stdout \
+        else "later"
+
+
+def wait_until(target: float) -> None:
+    """Sleep until a wall-clock time (works across the Mac sleeping)."""
+    while True:
+        left = target - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(60.0, left))
+
+
+def scheduled_run(
+    idle_fn: Callable[[], Optional[float]] = idle_seconds,
+    ask_fn: Callable[[], str] = ask,
+    wait_fn: Callable[[float], None] = wait_until,
+    scan_fn: Callable[[], int] = None,
+) -> int:
+    scan_fn = scan_fn or run
+    while True:
+        idle = idle_fn()
+        if idle is not None and idle >= IDLE_MINUTES * 60:
+            print("Mac idle for %d min; scanning." % (idle // 60))
+            return scan_fn()
+        choice = ask_fn()
+        if choice == "now":
+            print("Owner chose Scan now.")
+            return scan_fn()
+        print("Snoozed for %d minutes." % SNOOZE_MINUTES)
+        State.update_settings(snoozed_until=time.strftime(
+            "%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + SNOOZE_MINUTES * 60)))
+        wait_fn(time.time() + SNOOZE_MINUTES * 60)
+
+
+# ---------------------------------------------------------------------------
 # launchd
 # ---------------------------------------------------------------------------
 def _target() -> str:
@@ -156,7 +227,7 @@ def plist_dict(python: str, weekday: int, hour: int, minute: int) -> Dict:
     log = str(LOG_DIR / "weekly.log")
     return {
         "Label": LABEL,
-        "ProgramArguments": [python, str(HERE / "weekly.py"), "run"],
+        "ProgramArguments": [python, str(HERE / "weekly.py"), "scheduled"],
         "WorkingDirectory": str(HERE),
         "StartCalendarInterval": {"Weekday": weekday, "Hour": hour, "Minute": minute},
         "StandardOutPath": log,
@@ -235,6 +306,7 @@ def info() -> Dict:
         "installed": bool(data),
         "turned_off": State.settings().get("weekly_scan") is False,
         **when,
+        "idle_minutes": IDLE_MINUTES,
         "python": data["ProgramArguments"][0] if data else None,
         "last_run": State.last_run() or None,
     }
@@ -247,16 +319,26 @@ def ensure_default() -> Dict:
     cur = info()
     if cur["turned_off"]:
         return cur
+    data = Schedule.read() or {}
+    args = data.get("ProgramArguments") or []
+    outdated = bool(data) and args[-1:] != ["scheduled"]
     broken = cur["python"] and not Path(cur["python"]).exists()
-    if not cur["installed"] or broken or not cur["enabled"]:
-        Schedule.install(cur["weekday"], cur["hour"], cur["minute"])
+    when = (cur["weekday"], cur["hour"], cur["minute"])
+    if not State.settings().get("custom_time"):
+        when = (DEFAULT_WHEN["weekday"], DEFAULT_WHEN["hour"], DEFAULT_WHEN["minute"])
+    moved_default = when != (cur["weekday"], cur["hour"], cur["minute"])
+    if not cur["installed"] or broken or outdated or moved_default or not cur["enabled"]:
+        Schedule.install(*when)
     return info()
 
 
-def set_schedule(enabled: bool, weekday: int = 0, hour: int = 10, minute: int = 0) -> Dict:
+def set_schedule(enabled: bool, weekday: int = DEFAULT_WHEN["weekday"],
+                 hour: int = DEFAULT_WHEN["hour"], minute: int = 0) -> Dict:
     if enabled:
         Schedule.install(int(weekday), int(hour), int(minute))
-        State.update_settings(weekly_scan=True)
+        custom = (int(weekday), int(hour), int(minute)) != (
+            DEFAULT_WHEN["weekday"], DEFAULT_WHEN["hour"], DEFAULT_WHEN["minute"])
+        State.update_settings(weekly_scan=True, custom_time=custom)
     else:
         Schedule.turn_off()
         State.update_settings(weekly_scan=False)
@@ -268,8 +350,9 @@ def status() -> int:
     if not i["installed"]:
         print("Not scheduled. Run: python weekly.py install (or open the app)")
     else:
-        print("Weekly scan: %s, %s at %02d:%02d" % (
-            "on" if i["enabled"] else "off", WEEKDAYS[i["weekday"]], i["hour"], i["minute"]))
+        print("Weekly scan: %s, %s at %s" % (
+            "on" if i["enabled"] else "off", WEEKDAYS[i["weekday"]],
+            time.strftime("%-I:%M %p", time.strptime("%d:%d" % (i["hour"], i["minute"]), "%H:%M"))))
         print("Python:      %s" % i["python"])
         print("Log:         %s" % (LOG_DIR / "weekly.log"))
     lr = i["last_run"]
@@ -284,10 +367,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     r = sub.add_parser("run", help="scan now and send a notification")
     r.add_argument("--always-notify", action="store_true",
                    help="notify even when there's nothing to report")
+    sub.add_parser("scheduled", help="what launchd runs: scan if idle, otherwise ask")
     i = sub.add_parser("install", help="schedule (or reschedule) the weekly scan")
-    i.add_argument("--weekday", type=int, default=0, choices=range(7),
-                   help="0=Sunday ... 6=Saturday (default 0)")
-    i.add_argument("--hour", type=int, default=10, choices=range(24))
+    i.add_argument("--weekday", type=int, default=DEFAULT_WHEN["weekday"], choices=range(7),
+                   help="0=Sunday ... 6=Saturday (default 1, Monday)")
+    i.add_argument("--hour", type=int, default=DEFAULT_WHEN["hour"], choices=range(24))
     i.add_argument("--minute", type=int, default=0, choices=range(60))
     sub.add_parser("off", help="pause the weekly scan (remembered)")
     sub.add_parser("uninstall", help="remove the schedule entirely")
@@ -297,6 +381,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if args.cmd == "run":
             return run(args.always_notify)
+        if args.cmd == "scheduled":
+            return scheduled_run()
         if args.cmd == "install":
             set_schedule(True, args.weekday, args.hour, args.minute)
             return status()

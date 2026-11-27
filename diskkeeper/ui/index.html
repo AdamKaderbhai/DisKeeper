@@ -186,7 +186,7 @@
       </div>
       <div class="sub" id="weeklyLast"></div>
       <div class="warn" id="weeklyWarn"></div>
-      <div class="hint">Sends a notification with the total. Never moves anything.</div>
+      <div class="hint" id="weeklyHint">If the Mac is idle, it scans quietly and notifies you with the total. If you're using it, it asks first: Scan now or In an hour. Never moves anything.</div>
     </div>
     <div class="card">
       <details id="historyBox">
@@ -477,18 +477,21 @@
   // ---------- weekly scan ----------
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+  const fmtHour = (h) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
+
   function fillWeeklyPickers() {
     for (let d = 0; d < 7; d++) {
       const o = el("option", null, DAYS[d]); o.value = d; $("weeklyDay").append(o);
     }
     for (let h = 0; h < 24; h++) {
-      const o = el("option", null, `${String(h).padStart(2, "0")}:00`); o.value = h; $("weeklyHour").append(o);
+      const o = el("option", null, fmtHour(h)); o.value = h; $("weeklyHour").append(o);
     }
   }
 
   function renderSchedule(s) {
     if (!s.ok) { $("weeklyWarn").textContent = s.error; $("weeklyWarn").style.display = "block"; return; }
     $("weeklyOn").checked = s.enabled;
+    $("weeklyHint").textContent = `If the Mac has been idle for ${s.idle_minutes} minutes, it scans quietly and notifies you with the total. If you're using it, it asks first: Scan now or In an hour. Never moves anything.`;
     $("weeklyDay").value = s.weekday;
     $("weeklyHour").value = s.hour;
     $("weeklyDay").disabled = $("weeklyHour").disabled = !s.enabled;
@@ -496,7 +499,8 @@
 
     const lr = s.last_run;
     if (lr) {
-      const when = lr.at.replace("T", " ").slice(0, 16);
+      const d = new Date(lr.at);
+      const when = `${DAYS[d.getDay()].slice(0, 3)} ${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
       $("weeklyLast").textContent = lr.flagged_count
         ? `Last ran ${when}: ${lr.flagged_size} could be freed (${lr.flagged_count} item${lr.flagged_count === 1 ? "" : "s"}).`
         : `Last ran ${when}: nothing to clean up.`;

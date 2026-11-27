@@ -34,7 +34,7 @@ class WeeklyTest(unittest.TestCase):
     def test_plist(self):
         d = weekly.plist_dict("/usr/bin/python3", 0, 10, 0)
         self.assertEqual(d["Label"], weekly.LABEL)
-        self.assertEqual(d["ProgramArguments"][1:], [str(weekly.HERE / "weekly.py"), "run"])
+        self.assertEqual(d["ProgramArguments"][1:], [str(weekly.HERE / "weekly.py"), "scheduled"])
         self.assertEqual(d["StartCalendarInterval"], {"Weekday": 0, "Hour": 10, "Minute": 0})
         self.assertFalse(d["RunAtLoad"])
 
@@ -88,7 +88,7 @@ class ScheduleTest(unittest.TestCase):
     def test_on_by_default(self):
         i = weekly.ensure_default()
         self.assertTrue(i["enabled"])
-        self.assertEqual((i["weekday"], i["hour"]), (0, 10))
+        self.assertEqual((i["weekday"], i["hour"]), (1, 2))  # Monday 2 AM
 
     def test_turning_off_is_remembered(self):
         weekly.ensure_default()
@@ -124,9 +124,77 @@ class ScheduleTest(unittest.TestCase):
         i = weekly.ensure_default()
         self.assertEqual(i["python"], sys.executable)
 
+    def test_old_default_moves_to_new_default(self):
+        weekly.Schedule.install(0, 10, 0)  # Sunday 10:00 from the earlier version
+        i = weekly.ensure_default()
+        self.assertEqual((i["weekday"], i["hour"]), (1, 2))
+
+    def test_old_job_args_repaired(self):
+        weekly.ensure_default()
+        with open(weekly.PLIST_PATH, "rb") as f:
+            d = plistlib.load(f)
+        d["ProgramArguments"][-1] = "run"
+        with open(weekly.PLIST_PATH, "wb") as f:
+            plistlib.dump(d, f)
+        weekly.ensure_default()
+        with open(weekly.PLIST_PATH, "rb") as f:
+            self.assertEqual(plistlib.load(f)["ProgramArguments"][-1], "scheduled")
+
     def test_invalid_time_rejected(self):
         with self.assertRaises(weekly.ScheduleError):
             weekly.set_schedule(True, 9, 10)
+
+
+class ScheduledRunTest(unittest.TestCase):
+    """The idle / ask / snooze flow, with every side effect faked."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(weekly, "SETTINGS_PATH", Path(self._tmp.name) / "s.json")
+        self.p.start()
+        self.scans = 0
+        self.waits = 0
+        self.asks = 0
+
+    def tearDown(self):
+        self.p.stop()
+        self._tmp.cleanup()
+
+    def go(self, idles, answers):
+        idles, answers = list(idles), list(answers)
+
+        def scan():
+            self.scans += 1
+            return 0
+
+        def ask():
+            self.asks += 1
+            return answers.pop(0)
+
+        def wait(_t):
+            self.waits += 1
+
+        weekly.scheduled_run(idle_fn=lambda: idles.pop(0), ask_fn=ask, wait_fn=wait, scan_fn=scan)
+
+    def test_idle_scans_without_asking(self):
+        self.go([30 * 60], [])
+        self.assertEqual((self.scans, self.asks), (1, 0))
+
+    def test_active_scan_now(self):
+        self.go([5], ["now"])
+        self.assertEqual((self.scans, self.asks, self.waits), (1, 1, 0))
+
+    def test_later_then_idle_scans_quietly(self):
+        self.go([5, 3600], ["later"])
+        self.assertEqual((self.scans, self.asks, self.waits), (1, 1, 1))
+
+    def test_later_twice_then_now(self):
+        self.go([5, 5, 5], ["later", "later", "now"])
+        self.assertEqual((self.scans, self.asks, self.waits), (1, 3, 2))
+
+    def test_unknown_idle_asks(self):
+        self.go([None], ["now"])
+        self.assertEqual(self.asks, 1)
 
 
 if __name__ == "__main__":
