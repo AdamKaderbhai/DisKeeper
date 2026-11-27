@@ -75,19 +75,23 @@ Edit `config.py`:
 
 ## Running it weekly
 
-`weekly.py` runs the read-only scan on a schedule and sends a notification with the total (for example "935 MB could be freed (2 items)"). It never moves anything; you still review and move in the window. If there's nothing to report, it stays quiet.
+Diskkeeper scans on its own once a week (Sundays at 10:00) and sends a notification with the total, for example "935 MB could be freed (2 items)". It never moves anything; you still review and move in the window. If there's nothing to report, it stays quiet.
+
+This is on by default: the first time you open the window, it sets itself up. Use the **Weekly scan** card in the window to turn it off or pick another day and time. If you turn it off, it stays off. **Scan again** at the top still scans right away whenever you want.
+
+Behind the scenes, macOS's scheduler (launchd) runs `weekly.py run` in the background, so the window doesn't need to be open. If the Mac is asleep at that time, it runs when it wakes. The output goes to `~/Library/Logs/Diskkeeper/weekly.log`.
+
+macOS may not let a background job read `~/Downloads`. If the card says the last run couldn't read a folder, open **System Settings > Privacy & Security > Full Disk Access** and add the Python shown by `python weekly.py status`.
+
+From the terminal, if you prefer:
 
 ```
-python weekly.py install                      # Sundays at 10:00
-python weekly.py install --weekday 3 --hour 18  # 0 = Sunday ... 6 = Saturday
 python weekly.py status
-python weekly.py run                          # run it now
-python weekly.py uninstall                    # the job file goes to the Trash
+python weekly.py run                            # scan and notify now
+python weekly.py install --weekday 3 --hour 18  # 0 = Sunday ... 6 = Saturday
+python weekly.py off                            # pause (remembered)
+python weekly.py uninstall                      # remove; the job file goes to the Trash
 ```
-
-If the Mac is asleep at that time, it runs when it wakes. The output goes to `~/Library/Logs/Diskkeeper/weekly.log`.
-
-macOS may not let a background job read `~/Downloads`. If the notification says it couldn't scan a folder, open **System Settings > Privacy & Security > Full Disk Access** and add the Python shown by `python weekly.py status`.
 
 ## Files
 

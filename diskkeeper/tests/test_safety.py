@@ -21,8 +21,9 @@ CONTENT_CALLS = {"open", "read_text", "read_bytes", "fdopen"}
 # Content calls are only allowed inside these classes (module -> class names).
 # mover.Manifest reads/writes Diskkeeper's own manifest.json, never user files.
 # weekly.Schedule writes/reads Diskkeeper's own LaunchAgent plist, and on
-# uninstall moves that one file to the Trash.
-CONTENT_ALLOWED_IN = {"mover.py": {"Manifest"}, "weekly.py": {"Schedule"}}
+# uninstall moves that one file to the Trash. weekly.State keeps its own
+# settings.json / last_weekly.json.
+CONTENT_ALLOWED_IN = {"mover.py": {"Manifest"}, "weekly.py": {"Schedule", "State"}}
 # File-system mutations other than shutil.move, allowed only in those classes.
 MUTATING_CALLS = {"rename", "replace", "renames", "copy", "copy2", "copyfile",
                   "copytree", "chmod", "chown", "utime", "mkdir", "makedirs", "symlink", "link"}

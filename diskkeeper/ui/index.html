@@ -74,6 +74,22 @@
   .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
   .footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); gap: 12px; }
 
+  /* bottom row: weekly scan + history */
+  .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .weeklyhead { display: flex; justify-content: space-between; align-items: center; }
+  .weeklyhead h2 { margin-bottom: 0; }
+  .when { display: flex; align-items: center; gap: 8px; margin: 10px 0 8px; font-size: 13px; color: var(--muted); }
+  .when.off { opacity: .45; }
+  select { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .warn { display: none; color: #ffb3b3; font-size: 12px; margin-top: 6px; }
+  .toggle { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+  .toggle input { display: none; }
+  .toggle span { position: absolute; inset: 0; background: var(--line); border-radius: 24px; cursor: pointer; transition: .2s; }
+  .toggle span::after { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .toggle input:checked + span { background: var(--accent); }
+  .toggle input:checked + span::after { transform: translateX(18px); }
+
   /* history */
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   .runs { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -153,11 +169,31 @@
     </div>
   </div>
 
-  <div class="card">
-    <details id="historyBox">
-      <summary>Past moves and restore</summary>
-      <div class="runs" id="runs"></div>
-    </details>
+  <div class="bottom">
+    <div class="card">
+      <div class="weeklyhead">
+        <h2>Weekly scan</h2>
+        <label class="toggle" title="Turn the weekly scan on or off">
+          <input type="checkbox" id="weeklyOn">
+          <span></span>
+        </label>
+      </div>
+      <div class="when">
+        Every
+        <select id="weeklyDay"></select>
+        at
+        <select id="weeklyHour"></select>
+      </div>
+      <div class="sub" id="weeklyLast"></div>
+      <div class="warn" id="weeklyWarn"></div>
+      <div class="hint">Sends a notification with the total. Never moves anything.</div>
+    </div>
+    <div class="card">
+      <details id="historyBox">
+        <summary>Past moves and restore</summary>
+        <div class="runs" id="runs"></div>
+      </details>
+    </div>
   </div>
 
   <div class="scrim" id="scrim">
@@ -438,7 +474,58 @@
     });
   }
 
+  // ---------- weekly scan ----------
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+  function fillWeeklyPickers() {
+    for (let d = 0; d < 7; d++) {
+      const o = el("option", null, DAYS[d]); o.value = d; $("weeklyDay").append(o);
+    }
+    for (let h = 0; h < 24; h++) {
+      const o = el("option", null, `${String(h).padStart(2, "0")}:00`); o.value = h; $("weeklyHour").append(o);
+    }
+  }
+
+  function renderSchedule(s) {
+    if (!s.ok) { $("weeklyWarn").textContent = s.error; $("weeklyWarn").style.display = "block"; return; }
+    $("weeklyOn").checked = s.enabled;
+    $("weeklyDay").value = s.weekday;
+    $("weeklyHour").value = s.hour;
+    $("weeklyDay").disabled = $("weeklyHour").disabled = !s.enabled;
+    document.querySelector(".when").classList.toggle("off", !s.enabled);
+
+    const lr = s.last_run;
+    if (lr) {
+      const when = lr.at.replace("T", " ").slice(0, 16);
+      $("weeklyLast").textContent = lr.flagged_count
+        ? `Last ran ${when}: ${lr.flagged_size} could be freed (${lr.flagged_count} item${lr.flagged_count === 1 ? "" : "s"}).`
+        : `Last ran ${when}: nothing to clean up.`;
+    } else {
+      $("weeklyLast").textContent = s.enabled ? "Hasn't run yet." : "";
+    }
+
+    const warns = [];
+    if (s.startup_error) warns.push(s.startup_error);
+    if (lr && lr.problems && lr.problems.length) {
+      warns.push(`Last run couldn't read ${lr.problems.join(", ")}. Give Python Full Disk Access (see README).`);
+    }
+    $("weeklyWarn").textContent = warns.join(" ");
+    $("weeklyWarn").style.display = warns.length ? "block" : "none";
+  }
+
+  async function loadSchedule() { renderSchedule(await api().get_schedule()); }
+
+  async function saveSchedule() {
+    renderSchedule(await api().set_schedule($("weeklyOn").checked,
+                                            Number($("weeklyDay").value), Number($("weeklyHour").value)));
+  }
+
   window.addEventListener("pywebviewready", () => {
+    fillWeeklyPickers();
+    $("weeklyOn").onchange = saveSchedule;
+    $("weeklyDay").onchange = saveSchedule;
+    $("weeklyHour").onchange = saveSchedule;
+    loadSchedule();
     $("scanBtn").onclick = scan;
     $("moveBtn").onclick = reviewMove;
     $("openTrashBtn").onclick = () => api().open_trash();

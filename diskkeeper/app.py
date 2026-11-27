@@ -23,6 +23,7 @@ import mover
 import report
 import rules
 import scanner
+import weekly
 
 UI_PATH = Path(__file__).resolve().parent / "ui" / "index.html"
 
@@ -49,6 +50,7 @@ class Api:
         self._flagged: Dict[str, object] = {}     # path -> Node from the last scan
         self._pending: Optional[Dict] = None       # last approved preview
         self._pending_restore: Optional[Dict] = None
+        self._startup_error: Optional[str] = None
 
     # -- helpers ------------------------------------------------------------
     def _make_policy(self) -> rules.Policy:
@@ -179,6 +181,17 @@ class Api:
             return {"ok": True, "results": rows,
                     "count": sum(1 for r in rows if r["status"] == "restored")}
 
+    # -- weekly scan ------------------------------------------------------------
+    def get_schedule(self) -> Dict:
+        return {"ok": True, **weekly.info(), "startup_error": self._startup_error}
+
+    def set_schedule(self, enabled, weekday=0, hour=10) -> Dict:
+        try:
+            return {"ok": True, **weekly.set_schedule(bool(enabled), int(weekday), int(hour), 0),
+                    "startup_error": None}
+        except (weekly.ScheduleError, ValueError, OSError) as e:
+            return self._error("Couldn't change the weekly scan: %s" % e)
+
     def open_trash(self) -> Dict:
         """Show the Trash in Finder so the owner can review it."""
         subprocess.run(["open", str(self._trash or config.TRASH)], check=False)
@@ -200,8 +213,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.exit("pywebview isn't installed. Run: pip install -r requirements.txt\n"
                  "(or use --dry-run for the terminal report)")
 
-    webview.create_window("Diskkeeper", str(UI_PATH), js_api=Api(),
-                          width=980, height=760, min_size=(760, 560))
+    api = Api()
+    # Weekly scans are on by default (unless the owner turned them off).
+    try:
+        weekly.ensure_default()
+    except (weekly.ScheduleError, OSError) as e:
+        api._startup_error = "Couldn't set up the weekly scan: %s" % e
+    webview.create_window("Diskkeeper", str(UI_PATH), js_api=api,
+                          width=980, height=820, min_size=(760, 600))
     webview.start()
     return 0
 

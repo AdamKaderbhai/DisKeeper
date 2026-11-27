@@ -3,3 +3,6 @@ manifest.json.tmp
 .venv/
 __pycache__/
 *.pyc
+settings.json
+last_weekly.json
+*.json.tmp
