@@ -26,6 +26,11 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "manifest.json"
 ALLOWED_ROOTS = [
     _p("~/Library/Caches"),
     _p("~/Downloads"),
+    # Added by the owner 2026-11-28: tool caches that are re-downloaded on demand.
+    _p("~/.cache"),
+    _p("~/.m2/repository"),
+    _p("~/.npm"),
+    _p("~/Library/Developer/CoreSimulator/Caches"),
 ]
 
 # --------------------------------------------------------------------------

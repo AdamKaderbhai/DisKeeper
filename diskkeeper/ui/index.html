@@ -48,7 +48,8 @@
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
   .big { font-size: 24px; font-weight: 650; letter-spacing: -0.01em; }
   .bars { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-  .bar { display: grid; grid-template-columns: 84px 1fr 64px; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(24px, 1fr) 64px; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar .track { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
   .bar .fill { height: 100%; background: var(--accent); border-radius: 3px; }
   .bar .n { text-align: right; color: var(--text); }
@@ -277,7 +278,12 @@
     const roots = $("roots"); roots.replaceChildren();
     const maxRoot = Math.max(1, ...s.roots.map((x) => x.size_bytes));
     for (const x of s.roots) {
-      const name = x.display_path.split("/").pop() || x.display_path;
+      // "~/Library/Caches" -> "Caches", "~/.m2/repository" -> ".m2/repository",
+      // "~/Library/Developer/CoreSimulator/Caches" -> "CoreSimulator/Caches"
+      const parts = x.display_path.split("/");
+      const last = parts.pop() || x.display_path;
+      const parent = parts.pop();
+      const name = parent && parent !== "~" && parent !== "Library" ? `${parent}/${last}` : last;
       const b = bar(name, x.size, x.size_bytes / maxRoot);
       b.title = x.display_path;
       roots.append(b);

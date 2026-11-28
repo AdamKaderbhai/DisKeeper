@@ -6,7 +6,7 @@ Diskkeeper never deletes anything. Every move is logged, so anything can be put 
 
 ## What it does
 
-- **Scans** the folders you allow (for example `~/Library/Caches` and `~/Downloads`).
+- **Scans** the folders you allow: `~/Library/Caches`, `~/Downloads`, and the tool caches `~/.cache`, `~/.m2/repository`, `~/.npm`, and `~/Library/Developer/CoreSimulator/Caches`.
 - **Finds** items that are both large and inactive.
 - **Moves** them to the Trash after you confirm.
 - **Reports** what moved, how much space you got back, and where each item came from.
