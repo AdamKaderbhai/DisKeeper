@@ -39,8 +39,8 @@ HERE = Path(__file__).resolve().parent
 LABEL = "com.diskkeeper.weekly"
 PLIST_PATH = config.HOME / "Library" / "LaunchAgents" / (LABEL + ".plist")
 LOG_DIR = config.HOME / "Library" / "Logs" / "Diskkeeper"
-SETTINGS_PATH = HERE / "settings.json"
-LAST_RUN_PATH = HERE / "last_weekly.json"
+SETTINGS_PATH = config.DATA_DIR / "settings.json"
+LAST_RUN_PATH = config.DATA_DIR / "last_weekly.json"
 WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 DEFAULT_WHEN = {"weekday": 1, "hour": 2, "minute": 0}   # Monday 2:00 AM
 IDLE_MINUTES = 10          # no keyboard/mouse input this long = not in use
@@ -67,6 +67,7 @@ class State:
 
     @staticmethod
     def _write(path: Path, data: Dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
@@ -321,7 +322,8 @@ def ensure_default() -> Dict:
         return cur
     data = Schedule.read() or {}
     args = data.get("ProgramArguments") or []
-    outdated = bool(data) and args[-1:] != ["scheduled"]
+    outdated = bool(data) and (args[-1:] != ["scheduled"]
+                               or args[1:2] != [str(HERE / "weekly.py")])
     broken = cur["python"] and not Path(cur["python"]).exists()
     when = (cur["weekday"], cur["hour"], cur["minute"])
     if not State.settings().get("custom_time"):

@@ -16,43 +16,39 @@ It only reads file names, sizes, and dates. It never opens or reads your files.
 
 ## Quick start
 
-Requirements: macOS, Python 3.9 or newer.
+Requirements: macOS 14 or newer, and Apple's Command Line Tools (`xcode-select --install`), which include Swift and Python 3. No Xcode needed.
 
 ```
-cd diskkeeper
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+make install    # builds Diskkeeper.app, puts it in /Applications, opens it
 ```
 
-Scan without moving anything (the default):
+Other commands: `make build` (build into `build/` only), `make test` (engine tests), `make icon` (redraw the icon).
+
+### Using it
+
+- **Review** lists everything large and unused. Click a column to sort; ⌘-click or ⇧-click to select several. The inspector on the right shows details for the selection.
+- **Move to Trash** (⌘⌫, the toolbar, or right-click) re-checks the selected items and shows the exact list in a sheet. Nothing moves until you confirm there.
+- **⌘Z** right after a move puts it back. **History** in the sidebar lists every past move with **Put Back…**.
+- **Scan** (⌘R) scans again. Double-click an item, or press ⇧⌘R, to show it in Finder.
+- Click a folder under **Scanned Folders** to see just that folder's items.
+- **Settings** (⌘,) has the weekly scan switch, day and time, and the list of scanned and protected folders.
+- The menu bar icon shows what's reclaimable and has **Scan Now**.
+
+The scanning and moving is done by the Python engine in `diskkeeper/`, which is copied into the app when it's built. Its log of moves and its settings live in `~/Library/Application Support/Diskkeeper/`.
+
+The old terminal tools still work from `diskkeeper/`:
 
 ```
-python app.py --dry-run
+python3 scanner.py         # read-only report
+python3 mover.py           # dry run: what would move
+python3 mover.py --apply   # move, after typing "move"
 ```
-
-Open the window to review the report:
-
-```
-python app.py
-```
-
-Tick the items you want gone and click **Review & move to Trash…**. Diskkeeper re-checks each one and shows the exact list (and anything it skipped, with the reason). Nothing moves until you click **Move to Trash** in that list.
-
-The same from the terminal:
-
-```
-python mover.py            # dry run: what would move
-python mover.py --apply    # move, after typing "move"
-```
-
-Run the tests with `python -m unittest discover -s tests`.
 
 ## Reviewing and restoring
 
-1. After a move, click **Open Trash** (or open the Trash in Finder). The items are there with their original names. If a name was already taken in the Trash, a time is added, like `Codex 14.03.22.dmg`.
+1. After a move, click **Open Trash** in the banner (or open the Trash in Finder). The items are there with their original names. If a name was already taken in the Trash, a time is added, like `Codex 14.03.22.dmg`.
 2. Each move is recorded in `manifest.json` with the original path, Trash path, size, last-used date, and a run id.
-3. To put a whole run back, open **Past moves and restore** in the window and click **Put back…**, or run `python mover.py --list-runs` and then `python mover.py --restore RUN_ID --apply`. It never overwrites something that's already at the original path.
+3. To put a whole run back, open **History** in the sidebar and click **Put Back…**, or run `python mover.py --list-runs` and then `python mover.py --restore RUN_ID --apply`. It never overwrites something that's already at the original path.
 
 Finder's own **Put Back** command doesn't work for these items, because Finder only remembers where things came from when Finder trashed them itself. Use the restore above, or drag the item back by hand.
 
@@ -100,7 +96,7 @@ python weekly.py uninstall                      # remove; the job file goes to t
 
 ## Files
 
-- `manifest.json`: log of every move. Keep this file if you want to restore anything later.
+- `~/Library/Application Support/Diskkeeper/manifest.json`: log of every move. Keep this file if you want to restore anything later.
 - `config.py`: your allowlist and thresholds.
 
 ## Limits

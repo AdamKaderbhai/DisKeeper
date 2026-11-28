@@ -17,8 +17,10 @@ def _p(s: str) -> Path:
 HOME = _p("~")
 TRASH = _p("~/.Trash")
 
-# Where the manifest of moves lives (next to the code, gitignored).
-MANIFEST_PATH = Path(__file__).resolve().parent / "manifest.json"
+# Diskkeeper's own state (move log, settings). Kept outside the code so the
+# engine can live inside Diskkeeper.app and be replaced on update.
+DATA_DIR = _p("~/Library/Application Support/Diskkeeper")
+MANIFEST_PATH = DATA_DIR / "manifest.json"
 
 # --------------------------------------------------------------------------
 # Scan roots: an explicit allowlist. Only items *inside* these are candidates.
@@ -63,8 +65,9 @@ PROTECTED_PATHS = [
     _p("~/repos"),
     _p("~/git"),
     _p("~/GitHub"),
-    # Diskkeeper's own folder
+    # Diskkeeper's own folders
     Path(__file__).resolve().parent,
+    DATA_DIR,
 ]
 
 # Any folder containing one of these is treated as a code folder: skipped
